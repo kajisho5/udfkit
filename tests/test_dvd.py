@@ -490,6 +490,29 @@ class TestStructure(_TmpCase):
         self.assertEqual(volume_names(self.img), {"iso9660": label, "udf_volume": label[:30],
                                                   "udf_logical": label})
 
+    def test_udf_label(self):
+        # a name the label cannot say, in the logical volume and file set
+        # (what a computer shows); the primary volume, where libdvdread
+        # takes the disc title from, and ISO 9660 keep the label
+        fake_video_ts(self.src, {"VIDEO_TS.IFO": 1})
+        name = "さくら幼稚園 2026年 発表会 Ballet"
+        st = self.build("SAKURA_2026", udf_label=name)
+        read_udf(self, self.data)
+        self.assertEqual((st["label"], st["udf_volume"], st["udf_logical"]),
+                         ("SAKURA_2026", "SAKURA_2026", name))
+        self.assertEqual(volume_names(self.img), {"iso9660": "SAKURA_2026",
+                                                  "udf_volume": "SAKURA_2026",
+                                                  "udf_logical": name})
+        # (whole in the LVDs, the IUVDs and the file set; the file set
+        # identifier, 31 bytes, holds its first 15 characters)
+        self.assertEqual(self.data.count(udfwriter.cs0(name)), 5)
+        self.assertIn(udfwriter.cs0(name[:15]) + bytes(32 - 1 - len(udfwriter.cs0(name[:15]))) + b"\x1f", self.data)
+        # (the default stays the label, byte for byte)
+        plain = self.build("SAKURA_2026")
+        same = self.data
+        self.build("SAKURA_2026", udf_label="SAKURA_2026")
+        self.assertEqual((plain["udf_logical"], same), ("SAKURA_2026", self.data))
+
     def test_progress(self):
         fake_video_ts(self.src)
         seen = []
@@ -534,6 +557,14 @@ class TestErrors(_TmpCase):
         fake_video_ts(self.src, {"VIDEO_TS.IFO": 1})
         for bad in ("my disc", "x" * 33, ""):
             self.assertFails("invalid volume label", label=bad)
+
+    def test_bad_udf_label(self):
+        fake_video_ts(self.src, {"VIDEO_TS.IFO": 1})
+        for bad in ("", "   ", "x" * 33, "tab\there", "emoji \U0001F483", 7):
+            with self.assertRaises(UdfError) as cm:
+                udfwriter.write_image(self.src, self.img, "TEST_DISC", date=DATE, udf_label=bad)
+            self.assertIn("invalid UDF volume name", str(cm.exception))
+            self.assertFalse(os.path.exists(self.img))
 
     def test_file_over_1_gib(self):
         fake_video_ts(self.src, {"VIDEO_TS.IFO": 1})

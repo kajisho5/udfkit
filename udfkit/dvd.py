@@ -535,6 +535,23 @@ def validate_label(label):
     return label
 
 
+def validate_udf_label(label):
+    """The name a disc shows on a computer, where the label (A-Z, 0-9, _)
+    cannot say it: 1-32 printable characters of the Basic Multilingual
+    Plane (Japanese, accents), written as OSTA CS0 (UDF 2.1.1) in the
+    logical volume and file set identifiers, which computers show. The
+    Primary Volume Descriptor keeps the label: libdvdread (VLC, mpv) takes
+    the disc title from it and reads only the low byte of a 16-bit
+    character (observed with libdvdread 6.1: "さくら" came out as bytes
+    0x55 0x4F 0x89), and the ISO 9660 name keeps it too."""
+    if (not isinstance(label, str) or not 1 <= len(label) <= 32 or not label.strip()
+            or not label.isprintable() or any(ord(c) > 0xFFFF for c in label)):
+        raise UdfError(
+            f"invalid UDF volume name {label!r}",
+            hint="1-32 printable characters (no emoji or control characters)")
+    return label
+
+
 def dvd_sort_key(name):
     """Order of the VIDEO_TS files on the disc: the VMG, then each title set
     (IFO, menu VOB, title VOBs 1-9, BUP); anything else last, by name."""
@@ -780,7 +797,8 @@ def video_ts_layout(video_ts):
 # the writer
 # ==============================================================================
 
-def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=0):
+def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=0,
+                udf_label=None):
     """Write a UDF 1.02 + ISO 9660 DVD-Video image of `src_dir` to `out_path`.
 
     `src_dir` holds VIDEO_TS (required), AUDIO_TS (created empty in the image
@@ -790,9 +808,12 @@ def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=
     (to put a dual-layer disc's layer break on an ECC block). Returns
     statistics: sectors, bytes, files, directories, the UDF volume name,
     whether the IFOs placed the VIDEO_TS files, and {"/path": (first sector,
-    bytes)} for every file.
+    bytes)} for every file. `udf_label` (validate_udf_label) names the UDF
+    logical volume and file set in place of `label`, which stays the
+    ISO 9660 and primary volume name.
     """
     validate_label(label)
+    udf = label if udf_label is None else validate_udf_label(udf_label)
     if date is None:
         date = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     if not 1970 <= date.year <= 2155:
@@ -801,7 +822,7 @@ def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=
     root = scan_tree(src_dir, skip=os.path.realpath(out_path))
     layout = _plan(root, date, shift)
     try:
-        _write(root, layout, out_path, label, date, on_progress)
+        _write(root, layout, out_path, label, date, on_progress, udf)
     except BaseException:
         try:
             os.remove(out_path)
@@ -817,6 +838,7 @@ def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=
         "directories": sum(1 for n in root.walk() if n.is_dir),
         "label": label,
         "udf_volume": dstring_text(dstring(label, 32)),
+        "udf_logical": udf,
         "ifo_layout": layout["ifo_layout"],
         "partition_start": PARTITION_START,
         "data_start": layout["data_start"],
@@ -957,7 +979,8 @@ def _iso_dir_size(d, date):
     return len(_pack_records(_iso_records(d, date)))
 
 
-def _write(root, layout, out_path, label, date, on_progress):
+def _write(root, layout, out_path, label, date, on_progress, udf=None):
+    udf = udf or label
     total = layout["total"]
     data_start = layout["data_start"]
     meta = bytearray(data_start * SECTOR)
@@ -985,9 +1008,9 @@ def _write(root, layout, out_path, label, date, on_progress):
                                zlib.crc32(label.encode("ascii")))
     for base in (MAIN_VDS_SECTOR, RESERVE_VDS_SECTOR):
         put(base + 0, primary_volume(base + 0, label, volume_set, date))
-        put(base + 1, implementation_use_volume(base + 1, label))
+        put(base + 1, implementation_use_volume(base + 1, udf))
         put(base + 2, partition(base + 2, p_start, p_length))
-        put(base + 3, logical_volume(base + 3, label, LVIS_SECTOR))
+        put(base + 3, logical_volume(base + 3, udf, LVIS_SECTOR))
         put(base + 4, unallocated_space(base + 4))
         put(base + 5, terminating(base + 5))
     put(LVIS_SECTOR, logical_volume_integrity(
@@ -997,7 +1020,7 @@ def _write(root, layout, out_path, label, date, on_progress):
     put(ANCHOR_SECTOR, anchor_pointer(ANCHOR_SECTOR, MAIN_VDS_SECTOR, RESERVE_VDS_SECTOR))
 
     # UDF partition: file set, directories, file entries
-    put(p_start + 0, file_set(0, label, root.fe_block, date))
+    put(p_start + 0, file_set(0, udf, root.fe_block, date))
     put(p_start + 1, terminating(1))
     for d in layout["dirs"]:
         links = 1 + sum(1 for c in d.children if c.is_dir)

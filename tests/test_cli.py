@@ -34,6 +34,16 @@ class TestCli(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn('"udf_volume": "MY_DISC"', out)
 
+    def test_udf_label(self):
+        src = os.path.join(self.tmp, "disc")
+        fake_video_ts(src)
+        img = os.path.join(self.tmp, "d.iso")
+        rc, _, _ = self.run_cli("dvd", src, img, "--label", "MY_DISC", "--udf-label", "発表会")
+        self.assertEqual(rc, 0)
+        rc, out, _ = self.run_cli("info", img)
+        self.assertIn('"udf_logical": "発表会"', out)
+        self.assertIn('"udf_volume": "MY_DISC"', out)
+
     def test_bluray(self):
         src = os.path.join(self.tmp, "bd")
         os.makedirs(os.path.join(src, "BDMV", "STREAM"))

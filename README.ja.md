@@ -52,6 +52,14 @@ bluray.write_image("bd", "bd.iso", "MY_BD")
 
 `dvd.write_image(..., shift=n)` を指定すると、VIDEO_TS の前に空のセクタを `n` 個置きます。2 層ディスクのレイヤーブレークを ECC ブロック（16 セクタ）の境界に合わせるためのものです。
 
+### 日本語のディスク名
+
+ラベルに使えるのは A-Z、0-9、`_` だけです（ISO 9660）。`udf_label=`（`--udf-label`）を指定すると、パソコンに表示される名前を、日本語を含む 1〜32 文字の表示できる文字で付けられます。この名前は UDF の論理ボリューム名とファイルセット名（16 ビットの OSTA CS0）に書き込まれ、macOS・Windows・Linux はこれを表示します。ISO 9660 の名前と UDF の主ボリューム名はラベルのままです。libdvdread（VLC・mpv）は DVD の題名を主ボリューム名から読み、16 ビットの文字の下位バイトしか読まないためです。
+
+```python
+dvd.write_image("disc", "disc.iso", "SAKURA_2026", udf_label="さくら幼稚園 発表会")
+```
+
 ### チェックサムマニフェストと照合
 
 `udfkit dvd` と `udfkit bluray` は、イメージの横に 2 つのファイルを書きます（`--no-manifest` で書きません）。

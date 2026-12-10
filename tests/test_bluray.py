@@ -125,6 +125,25 @@ class TestUdf250(unittest.TestCase):
                     self.assertEqual(got, data, rel)
             self.assertIsNone(image.read("/BDMV/nothing"))
 
+    def test_udf_label(self):
+        name = "さくら幼稚園 2026年 発表会"
+        iso = os.path.join(self.tmp, "ja.iso")
+        info = udf250.write_image(self.src, iso, "SAKURA_2026", date=DATE, udf_label=name)
+        self.assertEqual(info["label"], "SAKURA_2026")
+        from udfkit.info import volume_names
+        self.assertEqual(volume_names(iso), {"iso9660": None, "udf_volume": "SAKURA_2026",
+                                             "udf_logical": name})
+        with open(iso, "rb") as f:
+            data = f.read()
+        for i in range(6):
+            tag(data[(32 + i) * SECTOR:(33 + i) * SECTOR])
+        if LIBUDFREAD:
+            with udfread_sim.Image(LIBUDFREAD, iso) as image:
+                self.assertEqual(image.volume_id(), "SAKURA_2026")
+                self.assertEqual(image.read("/BDMV/index.bdmv"), self.files["BDMV/index.bdmv"])
+        with self.assertRaises(UdfError):
+            udf250.write_image(self.src, iso, "SAKURA_2026", udf_label="\U0001F483")
+
     def test_needs_bdmv(self):
         empty = os.path.join(self.tmp, "empty")
         os.makedirs(empty)

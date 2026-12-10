@@ -48,7 +48,7 @@ from .dvd import (ACCESS_READ_ONLY, DOMAIN_FLAGS, DOMAIN_ID, FID_DIRECTORY,
                         TAG_LOGICAL_VOLUME_INTEGRITY, TAG_PARTITION, TAG_PRIMARY_VOLUME,
                         TAG_TERMINATING, TAG_UNALLOCATED_SPACE, UID_NONE, charspec, cs0,
                         crc_itu_t, dstring, entity_id, tag_checksum, udf_timestamp,
-                        validate_label, volume_recognition, _CHUNK, _sectors)
+                        validate_label, validate_udf_label, volume_recognition, _CHUNK, _sectors)
 
 UDF_REVISION = 0x0250
 DESCRIPTOR_VERSION = 3              # NSR03
@@ -331,10 +331,13 @@ def scan_tree(src_dir, skip=None):
 # writing
 # ==============================================================================
 
-def write_image(src_dir, out_path, label, *, date=None, on_progress=None):
+def write_image(src_dir, out_path, label, *, date=None, on_progress=None, udf_label=None):
     """Write a UDF 2.50 image of `src_dir` (a BDMV disc folder) to out_path.
-    Returns statistics like udfkit.dvd.write_image."""
+    Returns statistics like udfkit.dvd.write_image. `udf_label`
+    (validate_udf_label) names the logical volume and file set in place of
+    `label`, which stays the primary volume name."""
     validate_label(label)
+    udf = label if udf_label is None else validate_udf_label(udf_label)
     if date is None:
         date = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     out_path = os.path.abspath(out_path)
@@ -343,7 +346,7 @@ def write_image(src_dir, out_path, label, *, date=None, on_progress=None):
         raise UdfError(f"{src_dir} has no BDMV directory")
     layout = _plan(root)
     try:
-        _write(root, layout, out_path, label, date, on_progress)
+        _write(root, layout, out_path, label, date, on_progress, udf)
     except BaseException:
         try:
             os.remove(out_path)
@@ -413,7 +416,8 @@ def _metadata(root, layout, label, date):
     return bytes(meta)
 
 
-def _write(root, layout, out_path, label, date, on_progress):
+def _write(root, layout, out_path, label, date, on_progress, udf=None):
+    udf = udf or label
     p_start, p_len = PARTITION_START, layout["partition_length"]
     head = bytearray((p_start + META_START) * SECTOR)
 
@@ -427,9 +431,9 @@ def _write(root, layout, out_path, label, date, on_progress):
                                zlib.crc32(label.encode("ascii")))
     for base in (MAIN_VDS_SECTOR, RESERVE_VDS_SECTOR):
         put(base + 0, primary_volume(base + 0, label, volume_set, date))
-        put(base + 1, implementation_use_volume(base + 1, label))
+        put(base + 1, implementation_use_volume(base + 1, udf))
         put(base + 2, partition(base + 2, p_start, p_len))
-        put(base + 3, logical_volume(base + 3, label, 0, 1))
+        put(base + 3, logical_volume(base + 3, udf, 0, 1))
         put(base + 4, unallocated_space(base + 4))
         put(base + 5, terminating(base + 5))
     put(LVIS_SECTOR, logical_volume_integrity(
@@ -441,7 +445,7 @@ def _write(root, layout, out_path, label, date, on_progress):
                                          layout["meta_blocks"], date))
     put(p_start + 1, metadata_file_entry(1, FILE_TYPE_METADATA_MIRROR, layout["mirror"],
                                          layout["meta_blocks"], date))
-    meta = _metadata(root, layout, label, date)
+    meta = _metadata(root, layout, udf, date)
 
     total_bytes = layout["total"] * SECTOR
     done = 0

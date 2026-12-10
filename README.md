@@ -70,6 +70,20 @@ bluray.write_image("bd", "bd.iso", "MY_BD")
 `dvd.write_image(..., shift=n)` puts `n` empty sectors before VIDEO_TS. It is
 used to put a dual-layer disc's layer break on an ECC block (16 sectors).
 
+### A name in Japanese (or any letters)
+
+The label is A-Z, 0-9 and `_` (ISO 9660). `udf_label=` (`--udf-label`) gives
+the name a computer shows in any 1-32 printable characters, Japanese too: it
+is written in the UDF logical volume and file set identifiers (as 16-bit
+OSTA CS0), which macOS, Windows and Linux show. The ISO 9660 name and the
+UDF primary volume name keep the label, because libdvdread (VLC, mpv) takes
+a DVD's title from the primary volume and reads only the low byte of a
+16-bit character.
+
+```python
+dvd.write_image("disc", "disc.iso", "SAKURA_2026", udf_label="さくら幼稚園 発表会")
+```
+
 ### Checksum manifest and verify
 
 `udfkit dvd` and `udfkit bluray` write two files beside the image

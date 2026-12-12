@@ -70,6 +70,11 @@ bluray.write_image("bd", "bd.iso", "MY_BD")
 `dvd.write_image(..., shift=n)` puts `n` empty sectors before VIDEO_TS. It is
 used to put a dual-layer disc's layer break on an ECC block (16 sectors).
 
+`dvd.write_image(..., ecc=True)` (`udfkit dvd --ecc`) makes the image a whole
+number of ECC blocks, the 16-sector unit a DVD is recorded in: the tail of
+anchors after the data grows by 0 to 15 sectors. Without it the image is as
+large as genisoimage's, which is usually not a multiple of 16 sectors.
+
 ### A name in Japanese (or any letters)
 
 The label is A-Z, 0-9 and `_` (ISO 9660). `udf_label=` (`--udf-label`) gives

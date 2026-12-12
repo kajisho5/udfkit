@@ -35,6 +35,9 @@ data, which is stored once. The layout follows what `genisoimage -dvd-video
 The 150-sector tail is not required by UDF; it is genisoimage's default
 `-pad` and keeps the image exactly as large as the one genisoimage writes for
 the same input, so size estimates made for either tool hold for both.
+With `ecc=True` the tail grows by 0 to 15 more anchor sectors so that the
+image is a whole number of ECC blocks (16 sectors), the unit a DVD is
+recorded in; N is then a multiple of 16 and the last anchor is still at N-1.
 
 VIDEO_TS file order and placement
   VIDEO_TS.IFO, VIDEO_TS.VOB, VIDEO_TS.BUP, then for each title set NN:
@@ -94,6 +97,7 @@ LVIS_SECTORS = 2
 ANCHOR_SECTOR = 256                # ECMA-167 3/8.4.2.1, UDF 2.2.3
 PARTITION_START = 257
 TAIL_SECTORS = 151                 # end anchor + genisoimage's 150-sector pad
+ECC_SECTORS = 16                   # a DVD's ECC block: 16 sectors of 2048 bytes
 
 # --- ECMA-167 descriptor tag identifiers (3/7.2.1, 4/7.2.1) -------------------
 TAG_PRIMARY_VOLUME = 1
@@ -798,7 +802,7 @@ def video_ts_layout(video_ts):
 # ==============================================================================
 
 def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=0,
-                udf_label=None):
+                udf_label=None, ecc=False):
     """Write a UDF 1.02 + ISO 9660 DVD-Video image of `src_dir` to `out_path`.
 
     `src_dir` holds VIDEO_TS (required), AUDIO_TS (created empty in the image
@@ -810,7 +814,9 @@ def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=
     whether the IFOs placed the VIDEO_TS files, and {"/path": (first sector,
     bytes)} for every file. `udf_label` (validate_udf_label) names the UDF
     logical volume and file set in place of `label`, which stays the
-    ISO 9660 and primary volume name.
+    ISO 9660 and primary volume name. `ecc` makes the image a whole number
+    of ECC blocks (its sectors a multiple of 16) by adding 0 to 15 anchor
+    sectors to the tail; without it the image is as large as genisoimage's.
     """
     validate_label(label)
     udf = label if udf_label is None else validate_udf_label(udf_label)
@@ -820,7 +826,7 @@ def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=
         raise UdfError(f"date {date} is out of range for ISO 9660 (1970-2155)")
     out_path = os.path.abspath(out_path)
     root = scan_tree(src_dir, skip=os.path.realpath(out_path))
-    layout = _plan(root, date, shift)
+    layout = _plan(root, date, shift, ecc)
     try:
         _write(root, layout, out_path, label, date, on_progress, udf)
     except BaseException:
@@ -847,11 +853,12 @@ def write_image(src_dir, out_path, label, *, date=None, on_progress=None, shift=
     }
 
 
-def plan_image(src_dir):
+def plan_image(src_dir, ecc=False):
     """Where an image of `src_dir` would put VIDEO_TS: {"video_ts": sector of
-    VIDEO_TS.IFO, "total": sectors} (nothing is written)."""
+    VIDEO_TS.IFO, "total": sectors} (nothing is written; `ecc` as
+    write_image)."""
     root = scan_tree(src_dir)
-    layout = _plan(root, datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc))
+    layout = _plan(root, datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc), ecc=ecc)
     return {"video_ts": layout["data_start"], "total": layout["total"]}
 
 
@@ -872,7 +879,7 @@ def _iso_path(node):
     return "/" + "/".join(reversed(parts))
 
 
-def _plan(root, date, shift=0):
+def _plan(root, date, shift=0, ecc=False):
     """Assign every structure its place. Returns a dict with the sector map."""
     dirs = [n for n in root.walk() if n.is_dir]
     files = [n for n in root.walk() if not n.is_dir]
@@ -932,9 +939,12 @@ def _plan(root, date, shift=0):
     for n, s in data:
         n.sector = s
     end = sector
+    total = end + TAIL_SECTORS
+    if ecc:
+        total += -total % ECC_SECTORS
     return {"dirs": dirs, "files": files, "ordered": ordered, "data": data,
             "path_table_size": path_table_size, "l_table": l_table, "m_table": m_table,
-            "data_start": data_start, "end": end, "total": end + TAIL_SECTORS,
+            "data_start": data_start, "end": end, "total": total,
             "next_unique_id": uid, "ifo_layout": ifo_layout}
 
 

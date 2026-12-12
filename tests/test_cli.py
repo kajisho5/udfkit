@@ -34,6 +34,14 @@ class TestCli(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn('"udf_volume": "MY_DISC"', out)
 
+    def test_dvd_ecc(self):
+        src = os.path.join(self.tmp, "disc")
+        fake_video_ts(src)
+        img = os.path.join(self.tmp, "d.iso")
+        rc, _, _ = self.run_cli("dvd", src, img, "--label", "MY_DISC", "--ecc", "--no-manifest")
+        self.assertEqual(rc, 0)
+        self.assertEqual(os.path.getsize(img) % (16 * 2048), 0)
+
     def test_udf_label(self):
         src = os.path.join(self.tmp, "disc")
         fake_video_ts(src)

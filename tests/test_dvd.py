@@ -410,6 +410,35 @@ class TestStructure(_TmpCase):
         gap = st["data_start"] + 2
         self.assertEqual(self.data[gap * SECTOR:(gap + 28) * SECTOR], bytes(28 * SECTOR))
 
+    def test_ecc_whole_blocks(self):
+        # ecc=True: the image is a whole number of 16-sector ECC blocks, the
+        # tail of anchors 0 to 15 sectors longer; nothing before it moves
+        fake_video_ts(self.src)
+        plain = self.build()
+        before = self.data
+        self.assertNotEqual(plain["sectors"] % 16, 0)     # (else the test shows nothing)
+        st = self.build(ecc=True)
+        self.assertEqual(st["sectors"] % 16, 0)
+        self.assertIn(st["sectors"] - plain["sectors"], range(1, 16))
+        self.assertEqual(st["sectors"] * SECTOR, len(self.data))
+        self.assertEqual(st["extents"], plain["extents"])
+        self.assertEqual(udfwriter.plan_image(self.src, ecc=True)["total"], st["sectors"])
+        self.assertEqual(udfwriter.plan_image(self.src)["total"], plain["sectors"])
+        # the ISO 9660 volume space is the whole image
+        pvd = self.data[16 * SECTOR:17 * SECTOR]
+        self.assertEqual(struct.unpack_from("<I", pvd, 80)[0], st["sectors"])
+        # every sector after the data is an anchor naming its own place, the
+        # last one at N-1
+        end = plain["sectors"] - 151
+        start = st["data_start"] * SECTOR
+        self.assertEqual(self.data[start:end * SECTOR], before[start:end * SECTOR])
+        for s in range(end, st["sectors"]):
+            block = self.data[s * SECTOR:(s + 1) * SECTOR]
+            _check_tag(self, block, s, f"anchor at {s}")
+            self.assertEqual(struct.unpack_from("<H", block, 0)[0], 2)
+        read_udf(self, self.data)
+        read_iso(self, self.data)
+
     def test_ifo_layout_conflict(self):
         # the IFO says the VMG ends at sector 2, but IFO + BUP need 4
         ifo_video_ts(self.src, vmg_last=2)

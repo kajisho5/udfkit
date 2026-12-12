@@ -26,6 +26,9 @@ def main(argv=None):
                        "stays the ISO 9660 one (any 1-32 printable characters, Japanese too)")
         s.add_argument("--no-manifest", action="store_true",
                        help="do not write IMAGE.sha256 and IMAGE.manifest.json beside the image")
+        if name == "dvd":
+            s.add_argument("--ecc", action="store_true",
+                           help="end the image on an ECC block (its sectors a multiple of 16)")
     s = sub.add_parser("verify", help="read an image back against its checksum manifest")
     s.add_argument("image")
     s.add_argument("--manifest", help="the manifest (default: IMAGE.manifest.json)")
@@ -44,8 +47,11 @@ def main(argv=None):
             return 0
         if args.command == "verify":
             return _verify(args)
-        writer = dvd if args.command == "dvd" else bluray
-        stats = writer.write_image(args.src, args.image, args.label, udf_label=args.udf_label)
+        if args.command == "dvd":
+            stats = dvd.write_image(args.src, args.image, args.label, udf_label=args.udf_label,
+                                    ecc=args.ecc)
+        else:
+            stats = bluray.write_image(args.src, args.image, args.label, udf_label=args.udf_label)
         made = [] if args.no_manifest else manifest.write_manifest(stats["path"], stats["extents"])
     except UdfError as e:
         print(f"udfkit: {e.message}", file=sys.stderr)

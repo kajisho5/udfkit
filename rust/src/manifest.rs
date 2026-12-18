@@ -3,13 +3,16 @@
 //! `disc.iso.sha256` (`<hex>  disc.iso`, as `sha256sum -c` reads it) and
 //! `disc.iso.manifest.json` (the image's size and SHA-256, and every file's
 //! path, first sector, size and SHA-256, read back from the image).
+//! A name with a newline or a backslash is written in the `.sha256` file as
+//! GNU sha256sum writes it: the record starts with a backslash and the name
+//! has `\\n` for a newline and `\\\\` for a backslash.
 
 use std::fs::File;
 use std::io::{Read, Write};
 use std::sync::mpsc;
 use std::sync::Arc;
 
-use crate::error::{oserror_str, strerror, udf, udf_hint, uncaught_os, Error, Result};
+use crate::error::{oserror_str, strerror, udf, udf_hint, Error, Result};
 use crate::json::{decode_utf8, loads, universal_newlines, Value};
 use crate::paths;
 use crate::pystr::{is_space, PyStr};
@@ -24,6 +27,68 @@ pub fn sha256_path(image: &[u8]) -> Vec<u8> {
 
 pub fn manifest_path(image: &[u8]) -> Vec<u8> {
     [image, b".manifest.json"].concat()
+}
+
+/// The line of `image`.sha256 for an image called `name` (Python:
+/// `sum_record`): `<hex>  name`, or, where the name holds a newline or a
+/// backslash, GNU sha256sum's escaped form `\\<hex>  name` with `\\\\` and
+/// `\\n` in the name.
+pub fn sum_record(digest: &str, name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(digest.len() + name.len() + 4);
+    let escape = name.iter().any(|&b| b == b'\\' || b == b'\n');
+    if escape {
+        out.push(b'\\');
+    }
+    out.extend_from_slice(digest.as_bytes());
+    out.extend_from_slice(b"  ");
+    for &b in name {
+        match b {
+            b'\\' if escape => out.extend_from_slice(b"\\\\"),
+            b'\n' if escape => out.extend_from_slice(b"\\n"),
+            _ => out.push(b),
+        }
+    }
+    out.push(b'\n');
+    out
+}
+
+/// (SHA-256, name) of the first record of a checksum file's `text` (Python:
+/// `read_sum_record`), the name unescaped where the record starts with a
+/// backslash (GNU). The SHA-256 is the first word of the text without that
+/// backslash; the name is None when the first line is not
+/// `<64 hex> <space or *><name>`.
+pub fn read_sum_record(text: &str) -> (Option<String>, Option<String>) {
+    let digest = text.split(|c: char| is_space(c as u32)).find(|t| !t.is_empty())
+        .map(|w| w.strip_prefix('\\').unwrap_or(w).to_string());
+    let text = universal_newlines(text);
+    let line = text.split('\n').next().unwrap_or("");
+    let (escaped, line) = match line.strip_prefix('\\') {
+        Some(rest) => (true, rest),
+        None => (false, line),
+    };
+    let chars: Vec<char> = line.chars().collect();
+    let mut name = None;
+    if chars.len() > 66 && chars[64] == ' ' && (chars[65] == ' ' || chars[65] == '*') {
+        let rest: String = chars[66..].iter().collect();
+        name = Some(if escaped { unescape(&rest) } else { rest });
+    }
+    (digest, name)
+}
+
+fn unescape(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut it = name.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            match it.peek() {
+                Some('n') => { out.push('\n'); it.next(); continue; }
+                Some('\\') => { out.push('\\'); it.next(); continue; }
+                _ => {}
+            }
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// Read `image` once: (bytes read, image SHA-256, SHA-256 of each span).
@@ -115,19 +180,23 @@ pub fn write_manifest(image: &[u8], extents: &[(PyStr, u64, u64)]) -> Result<(Ve
         ("files".into(), Value::List(files)),
     ]);
     let (out_sum, out_json) = (sha256_path(&image), manifest_path(&image));
-    let mut sum = whole.clone().into_bytes();
-    sum.extend_from_slice(b"  ");
-    sum.extend(name.to_bytes());
-    sum.push(b'\n');
-    write_file(&out_sum, &sum)?;
+    write_file(&out_sum, &sum_record(&whole, &name.to_bytes()))?;
     write_file(&out_json, format!("{}\n", doc.dumps(false)).as_bytes())?;
     Ok((out_sum, out_json))
 }
 
+/// Write a sidecar; an error while creating or writing it is a UdfError
+/// that names the sidecar (Python: `_write_sidecar`).
 fn write_file(path: &[u8], data: &[u8]) -> Result<()> {
-    let p = PyStr::from_bytes(path);
-    let mut f = File::create(paths::os(path)).map_err(|e| uncaught_os(&e, Some(&p)))?;
-    f.write_all(data).map_err(|e| uncaught_os(&e, None))
+    let fail = |e: std::io::Error| udf(format!("cannot write {}: {}", PyStr::from_bytes(path), strerror(&e)));
+    let mut f = match File::create(paths::os(path)) {
+        Ok(f) => f,
+        Err(e) => return fail(e),
+    };
+    match f.write_all(data).and_then(|()| f.flush()) {
+        Ok(()) => Ok(()),
+        Err(e) => fail(e),
+    }
 }
 
 /// `int(value)` for what a manifest holds: `Err(None)` where Python raises
@@ -295,9 +364,11 @@ pub fn verify(image: &[u8], manifest: Option<&[u8]>) -> Result<Verified> {
     let sum_path = sha256_path(&image);
     let sum_file = match std::fs::read(paths::os(&sum_path)) {
         Ok(raw) => {
-            let text = decode_utf8(&raw).map_err(|m| Error::Uncaught(format!("UnicodeDecodeError: {m}")))?;
-            let first = text.split(|c: char| is_space(c as u32)).find(|t| !t.is_empty());
-            Some(first == Some(loaded.sha256.as_str()))
+            let text = match decode_utf8(&raw) {
+                Ok(t) => t,
+                Err(m) => return udf(format!("cannot read {}: {m}", PyStr::from_bytes(&sum_path))),
+            };
+            Some(read_sum_record(text).0.as_deref() == Some(loaded.sha256.as_str()))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => {
@@ -335,5 +406,19 @@ mod tests {
         assert_eq!(py_int(&Value::Bool(true)), Ok(1));
         assert_eq!(py_int(&Value::Null), Err(None));
         assert!(matches!(py_int(&Value::Float(f64::INFINITY)), Err(Some(_))));
+    }
+
+    #[test]
+    fn sum_records_like_gnu() {
+        let h = "ab".repeat(32);
+        assert_eq!(sum_record(&h, b"d.iso"), format!("{h}  d.iso\n").into_bytes());
+        assert_eq!(sum_record(&h, b"a\\b\nc.iso"), format!("\\{h}  a\\\\b\\nc.iso\n").into_bytes());
+        for name in ["d.iso", "a\\b\nc.iso", "\\n.iso", "x\n"] {
+            let line = String::from_utf8(sum_record(&h, name.as_bytes())).unwrap();
+            assert_eq!(read_sum_record(&line), (Some(h.clone()), Some(name.to_string())));
+        }
+        assert_eq!(read_sum_record(""), (None, None));
+        assert_eq!(read_sum_record(&format!("{h} *b.iso\r\n")), (Some(h.clone()), Some("b.iso".into())));
+        assert_eq!(read_sum_record(&format!("\\{h}  a\\q.iso\n")), (Some(h.clone()), Some("a\\q.iso".into())));
     }
 }

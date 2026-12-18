@@ -3,7 +3,10 @@
 Two files are written beside `disc.iso`:
 
 * `disc.iso.sha256`: the SHA-256 of the whole image, in the format
-  `sha256sum -c` and `shasum -a 256 -c` read (`<hex>  disc.iso`).
+  `sha256sum -c` and `shasum -a 256 -c` read (`<hex>  disc.iso`). A name
+  with a newline or a backslash is written as GNU sha256sum writes it: the
+  record starts with a backslash and the name has `\\n` for a newline and
+  `\\\\` for a backslash.
 * `disc.iso.manifest.json`: the same SHA-256, the image size, and for every
   file on the disc its path, first sector, size and SHA-256.
 
@@ -32,6 +35,60 @@ def sha256_path(image):
 
 def manifest_path(image):
     return image + ".manifest.json"
+
+
+def sum_record(digest, name):
+    r"""The line of `image`.sha256 for an image called `name`: `<hex>  name`,
+    or, where the name holds a newline or a backslash, GNU sha256sum's
+    escaped form `\<hex>  name` with `\\` and `\n` in the name."""
+    if "\\" in name or "\n" in name:
+        return "\\" + digest + "  " + name.replace("\\", "\\\\").replace("\n", "\\n") + "\n"
+    return f"{digest}  {name}\n"
+
+
+def read_sum_record(text):
+    r"""(SHA-256, name) of the first record of a checksum file's `text`, the
+    name unescaped where the record starts with a backslash (GNU). The
+    SHA-256 is the first word of the text without that backslash (None when
+    there is no word); the name is None when the first line is not
+    `<64 hex> <space or *><name>`."""
+    words = text.split()
+    digest = None
+    if words:
+        digest = words[0][1:] if words[0].startswith("\\") else words[0]
+    line = text.split("\n", 1)[0]
+    escaped = line.startswith("\\")
+    if escaped:
+        line = line[1:]
+    name = None
+    if len(line) > 66 and line[64:66] in ("  ", " *"):
+        name = line[66:]
+        if escaped:
+            name = _unescape(name)
+    return digest, name
+
+
+def _unescape(name):
+    out, i = [], 0
+    while i < len(name):
+        c = name[i]
+        if c == "\\" and i + 1 < len(name) and name[i + 1] in "\\n":
+            out.append("\n" if name[i + 1] == "n" else "\\")
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _write_sidecar(path, text):
+    """Write `text` to the sidecar `path`; an OSError while creating,
+    writing or closing it is a UdfError that names the sidecar."""
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    except OSError as e:
+        raise UdfError(f"cannot write {path}: {e.strerror or e}") from e
 
 
 def _hash_pass(image, extents):
@@ -84,11 +141,8 @@ def write_manifest(image, extents):
                   for p, (s, n) in sorted(extents.items(), key=lambda kv: (kv[1][0], kv[0]))],
     }
     out_sum, out_json = sha256_path(image), manifest_path(image)
-    with open(out_sum, "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"{whole}  {name}\n")
-    with open(out_json, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(doc, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    _write_sidecar(out_sum, sum_record(whole, name))
+    _write_sidecar(out_json, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
     return out_sum, out_json
 
 
@@ -131,11 +185,13 @@ def verify(image, manifest=None):
     sum_file = None
     try:
         with open(sha256_path(image), encoding="utf-8") as f:
-            sum_file = f.read().split()[:1] == [want_sha]
+            sum_file = read_sum_record(f.read())[0] == want_sha
     except FileNotFoundError:
         pass
     except OSError as e:
         raise UdfError(f"cannot read {sha256_path(image)}: {e.strerror}") from e
+    except UnicodeDecodeError as e:
+        raise UdfError(f"cannot read {sha256_path(image)}: {e}") from e
     image_ok = size == want_bytes and whole == want_sha
     return {
         "image": image,

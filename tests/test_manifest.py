@@ -1,6 +1,7 @@
 """The checksum manifest and `verify`: a corrupted byte is named by the file it
 belongs to, and checked against sha256sum where that is installed."""
 
+import errno
 import hashlib
 import io
 import json
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 from udfkit import bluray, dvd, manifest
 from udfkit.__main__ import main
@@ -151,6 +153,121 @@ class TestDvdManifest(unittest.TestCase):
         self.assertNotIn("written", out)
         self.assertFalse(os.path.exists(img + ".manifest.json"))
         self.assertFalse(os.path.exists(img + ".sha256"))
+
+
+class TestSidecars(unittest.TestCase):
+    """udfkit#17: sidecar write errors, GNU escaping of the name in the
+    .sha256 file, and a .sha256 file that is not UTF-8."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="udfkit-sidecar-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        src = os.path.join(self.tmp, "disc")
+        fake_video_ts(src, {"VIDEO_TS.IFO": 1, "VTS_01_0.IFO": 1, "VTS_01_1.VOB": 3})
+        self.img = os.path.join(self.tmp, "d.iso")
+        self.extents = dvd.write_image(src, self.img, "SIDECAR")["extents"]
+
+    def copy_as(self, name):
+        img = os.path.join(self.tmp, name)
+        shutil.copy(self.img, img)
+        return img
+
+    def test_sidecar_cannot_be_created(self):
+        for sidecar in (manifest.sha256_path(self.img), manifest.manifest_path(self.img)):
+            os.mkdir(sidecar)
+            with self.assertRaises(UdfError) as cm:
+                manifest.write_manifest(self.img, self.extents)
+            self.assertEqual(str(cm.exception), f"cannot write {sidecar}: Is a directory")
+            os.rmdir(sidecar)
+        src = os.path.join(self.tmp, "disc")
+        os.remove(self.img + ".sha256")     # (written before the .manifest.json failed)
+        os.mkdir(self.img + ".sha256")
+        rc, _, err = run_cli("dvd", src, self.img, "--label", "SIDECAR")
+        self.assertEqual(rc, 1)
+        self.assertIn(f"udfkit: cannot write {self.img}.sha256: Is a directory", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_sidecar_cannot_be_written_or_closed(self):
+        real_open = open
+
+        class Full(io.StringIO):
+            def __init__(self, where):
+                super().__init__()
+                self.where = where
+
+            def write(self, s):
+                if self.where == "write":
+                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                return super().write(s)
+
+            def close(self):
+                super().close()
+                if self.where == "close":
+                    raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+        for where, sidecar in (("write", manifest.sha256_path(self.img)),
+                               ("close", manifest.sha256_path(self.img)),
+                               ("close", manifest.manifest_path(self.img))):
+            def fake_open(path, mode="r", *a, **kw):
+                if path == sidecar and "w" in mode:
+                    return Full(where)
+                return real_open(path, mode, *a, **kw)
+            with mock.patch("builtins.open", fake_open):
+                with self.assertRaises(UdfError) as cm:
+                    manifest.write_manifest(self.img, self.extents)
+            self.assertTrue(str(cm.exception).startswith(f"cannot write {sidecar}: "),
+                            str(cm.exception))
+
+    def test_escaped_names(self):
+        for name, line_name in (("a\\b.iso", "a\\\\b.iso"), ("two\nlines.iso", "two\\nlines.iso"),
+                                ("both\\\n.iso", "both\\\\\\n.iso")):
+            img = self.copy_as(name)
+            out_sum, _ = manifest.write_manifest(img, self.extents)
+            with open(img, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()
+            with open(out_sum, encoding="utf-8", newline="") as f:
+                self.assertEqual(f.read(), f"\\{digest}  {line_name}\n")
+            self.assertEqual(manifest.read_sum_record(f"\\{digest}  {line_name}\n"),
+                             (digest, name))
+            r = manifest.verify(img)
+            self.assertEqual((r["ok"], r["sha256_file"]), (True, True), name)
+            if shutil.which("sha256sum"):
+                c = subprocess.run(["sha256sum", "-c", os.path.basename(out_sum)], cwd=self.tmp,
+                                   capture_output=True, text=True)
+                self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
+
+    def test_plain_names_unchanged(self):
+        out_sum, _ = manifest.write_manifest(self.img, self.extents)
+        with open(out_sum, encoding="utf-8") as f:
+            text = f.read()
+        self.assertFalse(text.startswith("\\"))
+        digest = text.split()[0]
+        self.assertEqual(manifest.read_sum_record(text), (digest, "d.iso"))
+        self.assertEqual(manifest.read_sum_record(f"{digest} *d.iso\n"), (digest, "d.iso"))
+        self.assertEqual(manifest.read_sum_record(""), (None, None))
+        self.assertTrue(manifest.verify(self.img)["sha256_file"])
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "sha256sum is not installed")
+    def test_reads_what_sha256sum_writes(self):
+        img = self.copy_as("x\\y.iso")
+        manifest.write_manifest(img, self.extents)
+        made = subprocess.run(["sha256sum", "x\\y.iso"], cwd=self.tmp, capture_output=True,
+                              text=True, check=True).stdout
+        with open(manifest.sha256_path(img), encoding="utf-8") as f:
+            self.assertEqual(f.read(), made)
+
+    def test_sha256_file_not_utf8(self):
+        manifest.write_manifest(self.img, self.extents)
+        with open(manifest.sha256_path(self.img), "wb") as f:
+            f.write(b"\xff\xfe not text  d.iso\n")
+        with self.assertRaises(UdfError) as cm:
+            manifest.verify(self.img)
+        self.assertEqual(str(cm.exception),
+                         f"cannot read {self.img}.sha256: 'utf-8' codec can't decode byte 0xff "
+                         "in position 0: invalid start byte")
+        rc, _, err = run_cli("verify", self.img)
+        self.assertEqual(rc, 1)
+        self.assertNotIn("Traceback", err)
 
 
 class TestBlurayManifest(unittest.TestCase):

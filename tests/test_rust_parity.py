@@ -254,6 +254,22 @@ class TestDvdParity(ParityCase):
             pass
         self.write_both("dvd", src, img, "--label", "ROM_CONTENT", "--no-manifest")
 
+    def test_escaped_sum_names(self):
+        # udfkit#17: an image name with a backslash or a newline is escaped
+        # in IMAGE.sha256 as GNU sha256sum does, and read back by verify
+        src = self.path("disc")
+        fake_video_ts(src, {"VIDEO_TS.IFO": 1, "VTS_01_0.IFO": 1, "VTS_01_1.VOB": 2})
+        for name in ("back\\slash.iso", "new\nline.iso", "\\\n\\n.iso"):
+            img = self.path(name)
+            self.write_both("dvd", src, img, "--label", "ESCAPED")
+            with open(self.rust_files[img + ".sha256"], "rb") as f:
+                self.assertTrue(f.read().startswith(b"\\"))
+            shutil.copy(self.rust_files[img], img)
+            shutil.copy(self.rust_files[img + ".sha256"], img + ".sha256")
+            shutil.copy(self.rust_files[img + ".manifest.json"], img + ".manifest.json")
+            rc, _, _ = self.same(["verify", img, "--json"])
+            self.assertEqual(rc, 0)
+
     def test_labels(self):
         src, img = self.path("disc"), self.path("d.iso")
         fake_video_ts(src, {"VIDEO_TS.IFO": 1})
@@ -308,6 +324,14 @@ class TestDvdParity(ParityCase):
         for bad in ("", "   ", "x" * 33, "tab\there", "emoji \U0001F483", "nbsp\u00a0",
                     "zero\u200bwidth", "new\nline", "\u3000"):
             self.same(["dvd", src, img, "--label", "X", "--udf-label", bad], outs)
+        # udfkit#17: a sidecar that cannot be written is a UdfError naming it
+        for sidecar in (img + ".sha256", img + ".manifest.json"):
+            self.same(["dvd", src, img, "--label", "X"], (img,),
+                      prepare=lambda: os.makedirs(sidecar, exist_ok=True))
+            os.rmdir(sidecar)
+            for other in outs[1:]:
+                if os.path.isfile(other):
+                    os.remove(other)
         # the output folder does not exist: Python ends in a traceback
         self.same(["dvd", src, self.path("nowhere", "d.iso"), "--label", "X"], traceback=True)
         self.same(["dvd", src, self.tmp, "--label", "X", "--no-manifest"], traceback=True)
@@ -527,6 +551,20 @@ class TestInfoVerifyParity(ParityCase):
         with open(self.img + ".sha256", "w", encoding="utf-8") as f:
             f.write(f"\u3000{self.doc['sha256']}\u3000d.iso\r\n")
         self.same(["verify", self.img])
+        # udfkit#17: GNU's escaped record (a leading backslash), and a
+        # .sha256 file that is not UTF-8
+        for text in (f"\\{self.doc['sha256']}  d\\\\.iso\n", f"\\{self.doc['sha256']}  a\\nb\n",
+                     f"\\{'0' * 64}  d.iso\n", "\\\n", "\\"):
+            with open(self.img + ".sha256", "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            self.same(["verify", self.img])
+            self.same(["verify", self.img, "--json"])
+        for raw in (b"\xff" + self.doc["sha256"].encode() + b"  d.iso\n",
+                    self.doc["sha256"].encode() + b"  d\xe3\x81.iso\n", b"\xe3\x81"):
+            with open(self.img + ".sha256", "wb") as f:
+                f.write(raw)
+            self.same(["verify", self.img])
+            self.same(["verify", self.img, "--json"])
 
     def test_damage(self):
         files = {e["path"]: (e["sector"], e["bytes"]) for e in self.doc["files"]}

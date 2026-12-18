@@ -12,4 +12,4 @@
 No external programs and no dependencies beyond the standard library.
 """
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"

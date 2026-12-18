@@ -181,8 +181,8 @@ def logical_volume_integrity(location, date, next_unique_id, sizes, files, direc
     struct.pack_into("<Q", buf, 40, next_unique_id)
     struct.pack_into("<II", buf, 72, n, 46)
     for i, size in enumerate(sizes):
-        struct.pack_into("<II", buf, 80 + 4 * i, 0, 0)               # free space: none
-        struct.pack_into("<I", buf, 80 + 4 * n + 4 * i, size)
+        struct.pack_into("<I", buf, 80 + 4 * i, 0)                   # free space: none
+        struct.pack_into("<I", buf, 80 + 4 * n + 4 * i, size)        # size table
     imp = 80 + 8 * n
     buf[imp:imp + 32] = _impl_id()
     struct.pack_into("<IIHHH", buf, imp + 32, files, directories,

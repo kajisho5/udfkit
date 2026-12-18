@@ -106,6 +106,22 @@ class TestUdf250(unittest.TestCase):
         files, dirs, rmin, wmin, wmax = struct.unpack("<IIHHH", lvid[imp + 32:imp + 46])
         self.assertEqual((files, dirs, rmin, wmin, wmax), (7, 9, 0x250, 0x250, 0x250))
 
+    def test_integrity_free_space_and_size_tables(self):
+        # ECMA-167 3/10.10.8-9: after N_P (BP 72) come N_P Uint32 of free
+        # space (BP 80), then N_P Uint32 of partition sizes (BP 80 + 4 N_P),
+        # one each per partition map: the physical partition, then the
+        # metadata partition (whose size is the metadata file's blocks).
+        lvid = self.sector(64)
+        self.assertEqual(struct.unpack("<I", lvid[72:76])[0], 2)
+        free = struct.unpack("<II", lvid[80:88])
+        size = struct.unpack("<II", lvid[88:96])
+        p_len = struct.unpack("<I", self.sector(34)[192:196])[0]
+        start = struct.unpack("<I", self.sector(34)[188:192])[0]
+        meta_bytes = struct.unpack("<I", self.sector(start)[216:220])[0]
+        self.assertEqual(free, (0, 0))
+        self.assertEqual(size, (p_len, meta_bytes // SECTOR))
+        self.assertNotEqual(size[0], 0)
+
     def test_file_data_is_contiguous_and_in_place(self):
         for path, (sector, size) in self.info["extents"].items():
             want = self.files[path[1:]]

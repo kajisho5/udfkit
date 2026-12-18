@@ -155,11 +155,8 @@ pub fn logical_volume_integrity(location: u32, date: &Date, next_unique_id: u64,
     put_u32(&mut buf, 72, n as u32);
     put_u32(&mut buf, 76, 46);
     for (i, &size) in sizes.iter().enumerate() {
-        // free space: none. The Python writer packs two words here ("<II"),
-        // so the last one also zeroes the first entry of the size table;
-        // kept for the same bytes (the readers tried ignore the table).
+        // ECMA-167 3/10.10.8-9: free space table (none), then size table.
         put_u32(&mut buf, 80 + 4 * i, 0);
-        put_u32(&mut buf, 84 + 4 * i, 0);
         put_u32(&mut buf, 80 + 4 * n + 4 * i, size);
     }
     let imp = 80 + 8 * n;

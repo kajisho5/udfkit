@@ -132,7 +132,12 @@ class ParityCase(unittest.TestCase):
             self.assertIn(b"Traceback", perr, f"{what}: python stderr")
             self.assertEqual(rerr.splitlines()[-1:], perr.splitlines()[-1:], f"{what}: stderr")
         else:
-            self.assertEqual(rerr, perr, f"{what}: stderr")
+            # (some 3.12 releases' argparse leaves the quotes out of
+            # "choose from 'dvd', 'bluray', ..."; 3.11 and 3.13 keep them,
+            # as the Rust binary does, so put them back before comparing)
+            unquoted = b"(choose from dvd, bluray, verify, info, contract)"
+            quoted = b"(choose from 'dvd', 'bluray', 'verify', 'info', 'contract')"
+            self.assertEqual(rerr, perr.replace(unquoted, quoted), f"{what}: stderr")
         for p in outputs:
             a, b = pfiles[p], rfiles[p]
             self.assertEqual(a is None, b is None, f"{what}: {p} written by one only")

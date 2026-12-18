@@ -2,6 +2,13 @@
 
 Releases before 0.3.1 are described in their GitHub releases.
 
+## Unreleased
+
+* `rust/`: a Rust implementation of udfkit (standard library only), with the
+  same command line, tested to write the same bytes as the Python one
+  (`tests/test_rust_parity.py`). Not part of the Python package, which is
+  unchanged.
+
 ## 0.3.1
 
 * `dvd.write_image(..., ecc=True)` and `udfkit dvd --ecc`: the image is a

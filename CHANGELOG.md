@@ -2,6 +2,22 @@
 
 Releases before 0.3.1 are described in their GitHub releases.
 
+## 0.3.3
+
+* Checksum sidecars (udfkit#17). `write_manifest` reports an OSError while
+  creating, writing or closing `IMAGE.sha256` or `IMAGE.manifest.json` as a
+  `UdfError` that names the sidecar (`cannot write PATH: REASON`), where it
+  used to end the command line in a traceback.
+* `IMAGE.sha256`: an image name with a newline or a backslash is written as
+  GNU sha256sum writes it: the record starts with `\`, and the name has
+  `\n` for a newline and `\\` for a backslash. Other names are written as
+  before. `verify` reads both forms (`manifest.read_sum_record`).
+* `verify`: a `.sha256` file that is not UTF-8 is a `UdfError` (`cannot
+  read PATH: 'utf-8' codec can't decode ...`), not a traceback.
+* The contract-diff workflow also runs on the `edited` pull request event,
+  so a pull request moved to another base branch is compared again.
+* The Rust implementation does the same, with parity cases for each.
+
 ## 0.3.2
 
 * `rust/`: a Rust implementation of udfkit (standard library only), with the

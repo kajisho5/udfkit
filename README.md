@@ -95,7 +95,9 @@ dvd.write_image("disc", "disc.iso", "SAKURA_2026", udf_label="さくら幼稚園
 (`--no-manifest` leaves them out):
 
 * `disc.iso.sha256`: the image's SHA-256, as `sha256sum -c disc.iso.sha256`
-  (or `shasum -a 256 -c`) reads it;
+  (or `shasum -a 256 -c`) reads it. An image name with a newline or a
+  backslash is escaped as GNU sha256sum does (the line starts with `\`, the
+  name has `\n` and `\\`);
 * `disc.iso.manifest.json`: the image's size and SHA-256, and for every file
   its path, first sector, size and SHA-256. The file hashes are read back
   from the image, so they say what the image holds.
@@ -109,7 +111,8 @@ udfkit: /work/disc.iso: /VIDEO_TS/VTS_01_1.VOB does not match the manifest
 ```
 
 Damage outside every file (the file system structures) is reported as
-such. `--json` prints the whole result; `--manifest PATH` reads a manifest
+such. A sidecar that cannot be written, or a `.sha256` file that is
+not UTF-8, ends in a `udfkit:` error that names the file. `--json` prints the whole result; `--manifest PATH` reads a manifest
 kept elsewhere. From Python:
 
 ```python

@@ -66,7 +66,7 @@ dvd.write_image("disc", "disc.iso", "SAKURA_2026", udf_label="さくら幼稚園
 
 `udfkit dvd` と `udfkit bluray` は、イメージの横に 2 つのファイルを書きます（`--no-manifest` で書きません）。
 
-* `disc.iso.sha256`：イメージの SHA-256。`sha256sum -c disc.iso.sha256`（または `shasum -a 256 -c`）で確かめられる形式です。
+* `disc.iso.sha256`：イメージの SHA-256。`sha256sum -c disc.iso.sha256`（または `shasum -a 256 -c`）で確かめられる形式です。イメージの名前に改行かバックスラッシュがあるときは、GNU の sha256sum と同じくエスケープします（行の先頭に `\` を付け、名前の中は `\n` と `\\` にします）。
 * `disc.iso.manifest.json`：イメージの大きさと SHA-256、各ファイルのパス・先頭セクタ・大きさ・SHA-256。ファイルのハッシュは書き出したイメージから読み戻して求めるので、イメージの中身そのものを表します。
 
 `udfkit verify disc.iso` はイメージをもう一度読んで照合します。変わったバイトは、それを含むファイル名で報告し、終了コードは 1 です。
@@ -76,7 +76,7 @@ udfkit: /work/disc.iso: /VIDEO_TS/VTS_01_1.VOB does not match the manifest
   write the image again from its source folder, or copy it again
 ```
 
-どのファイルにも属さない場所（ファイルシステムの構造）の破損は、そう報告します。`--json` で結果全体を JSON で出し、`--manifest PATH` で別の場所のマニフェストを読みます。Python からは次のとおりです。
+どのファイルにも属さない場所（ファイルシステムの構造）の破損は、そう報告します。書き出せないサイドカーや、UTF-8 でない `.sha256` ファイルは、そのファイル名を示す `udfkit:` のエラーになります。`--json` で結果全体を JSON で出し、`--manifest PATH` で別の場所のマニフェストを読みます。Python からは次のとおりです。
 
 ```python
 from udfkit import dvd, manifest

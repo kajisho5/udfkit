@@ -1,0 +1,4 @@
+# The Rust implementation (rust/) and its parity test are not part of the
+# Python package.
+exclude tests/test_rust_parity.py
+prune rust

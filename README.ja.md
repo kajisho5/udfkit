@@ -102,6 +102,19 @@ python -m unittest discover -s tests -t .
 
 udfkit は、DVD・Blu-ray オーサリングアプリ [oncemore](https://github.com/kajisho5/oncemore) の一部として作られました。oncemore では、変更のたびにイメージを libdvdnav と libbluray で再生して確かめています。
 
+## Rust 版
+
+`rust/` には、Rust で書いた udfkit のもう一つの実装があります（標準ライブラリだけで、外部のクレートは使いません）。`udfkit` コマンドのコマンド・オプション・出力・終了コード・契約は Python 版と同じです。`tests/test_rust_parity.py` が同じ入力で両方のコマンドを動かし、イメージ・マニフェスト・出力をすべてバイト単位で比べて、Python 版と同じバイトを書くことを確かめています（cargo が入っていないときだけ飛ばします）。
+
+```sh
+cargo build --release --manifest-path rust/Cargo.toml   # rust/target/release/udfkit
+cargo test --manifest-path rust/Cargo.toml
+```
+
+現在時刻の代わりに決まった日時を書き込むには、`UDFKIT_DATE` に ISO 8601 の日時（例：`2026-10-10T14:04:59+00:00`）を設定します。Python の API では同じ日時を `date=` で渡せます。
+
+PyPI に公開しているのも、oncemore が使っているのも、これまでどおり Python のパッケージです。Rust 版はまだ公開していません。
+
 ## 支援する
 
 udfkit は無料で、これからも無料です。役に立ったら [GitHub Sponsors](https://github.com/sponsors/kajisho5)（このリポジトリ上部の **Sponsor** ボタン）から開発を支援できます。不具合の報告も同じくらい助かります：[Issues](https://github.com/kajisho5/udfkit/issues)。

@@ -140,6 +140,27 @@ udfkit was first written for [oncemore](https://github.com/kajisho5/oncemore),
 a DVD and Blu-ray authoring app. There its images are played back with
 libdvdnav and libbluray on every change.
 
+## Rust implementation
+
+`rust/` holds a second implementation of udfkit in Rust (standard library
+only, no crates): the same `udfkit` command with the same commands, options,
+output, exit codes and contract. It is tested to write the same bytes as the
+Python one: `tests/test_rust_parity.py` runs both command lines on the same
+inputs and compares every image, manifest and output byte for byte (it is
+skipped only when cargo is not installed).
+
+```sh
+cargo build --release --manifest-path rust/Cargo.toml   # rust/target/release/udfkit
+cargo test --manifest-path rust/Cargo.toml
+```
+
+To stamp a fixed date instead of the current time, set `UDFKIT_DATE`
+(ISO 8601, for example `2026-10-10T14:04:59+00:00`); the Python API takes the
+same date as `date=`.
+
+The Python package is still the one released to PyPI and the one oncemore
+uses; the Rust implementation is not released yet.
+
 ## Support
 
 udfkit is free and stays free. If it saves you time, you can support its

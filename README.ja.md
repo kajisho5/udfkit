@@ -104,7 +104,7 @@ udfkit は、DVD・Blu-ray オーサリングアプリ [oncemore](https://github
 
 ## Rust 版
 
-`rust/` には、Rust で書いた udfkit のもう一つの実装があります（標準ライブラリだけで、外部のクレートは使いません）。`udfkit` コマンドのコマンド・オプション・出力・終了コード・契約は Python 版と同じです。`tests/test_rust_parity.py` が同じ入力で両方のコマンドを動かし、イメージ・マニフェスト・出力をすべてバイト単位で比べて、Python 版と同じバイトを書くことを確かめています（cargo が入っていないときだけ飛ばします）。
+`rust/` には、Rust で書いた udfkit のもう一つの実装があります（標準ライブラリだけで、外部のクレートは使いません）。`udfkit` コマンドのコマンド・オプション・出力・終了コード・契約は Python 版と同じです。`tests/test_rust_parity.py` が同じ入力で両方のコマンドを動かし、イメージ・マニフェスト・出力をすべてバイト単位で比べて、Python 版と同じバイトを書くことを確かめています（cargo が入っていないときだけ飛ばします）。どちらかが書くバイトを直すときは、同じ変更で Python 版を先に、続けて Rust 版を直し、両方を同じに保ちます。一方で見つけた誤りは、もう一方に写さずに直します。
 
 ```sh
 cargo build --release --manifest-path rust/Cargo.toml   # rust/target/release/udfkit

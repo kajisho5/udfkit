@@ -147,7 +147,9 @@ only, no crates): the same `udfkit` command with the same commands, options,
 output, exit codes and contract. It is tested to write the same bytes as the
 Python one: `tests/test_rust_parity.py` runs both command lines on the same
 inputs and compares every image, manifest and output byte for byte (it is
-skipped only when cargo is not installed).
+skipped only when cargo is not installed). A fix to the bytes either one
+writes is made in both in the same change, Python first, so the two stay
+identical; a fault found in one is fixed, not copied into the other.
 
 ```sh
 cargo build --release --manifest-path rust/Cargo.toml   # rust/target/release/udfkit

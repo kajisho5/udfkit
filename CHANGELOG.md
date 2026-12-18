@@ -2,12 +2,23 @@
 
 Releases before 0.3.1 are described in their GitHub releases.
 
-## Unreleased
+## 0.3.2
 
 * `rust/`: a Rust implementation of udfkit (standard library only), with the
   same command line, tested to write the same bytes as the Python one
-  (`tests/test_rust_parity.py`). Not part of the Python package, which is
-  unchanged.
+  (`tests/test_rust_parity.py`). Not part of the Python package.
+
+* Blu-ray (UDF 2.50): the Logical Volume Integrity Descriptor's Size Table
+  now gives the size of both partitions. The free-space loop packed two
+  Uint32 per partition, so the second write cleared the Size Table's first
+  entry and the physical partition's size was recorded as 0. Per ECMA-167
+  3/10.10.8-9 the descriptor holds, after Number of Partitions (2) at BP 72,
+  one Free Space Table Uint32 per partition from BP 80 (0, 0: no free
+  space) and then one Size Table Uint32 per partition from BP 88 (the
+  physical partition's length, then the metadata partition's blocks). Only
+  sector 64 changes: bytes 88-91 and the tag's checksum and CRC. The Rust
+  implementation, which had copied the fault to keep the same bytes, is
+  fixed alongside, so the two still match.
 
 ## 0.3.1
 

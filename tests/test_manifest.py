@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -249,12 +250,28 @@ class TestSidecars(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("sha256sum"), "sha256sum is not installed")
     def test_reads_what_sha256sum_writes(self):
+        # GNU coreutils' sha256sum escapes a name with a backslash; the BSD
+        # one on macOS writes it as it is. verify reads either, and udfkit
+        # writes exactly what GNU writes.
+        version = subprocess.run(["sha256sum", "--version"], capture_output=True, text=True)
+        gnu = version.returncode == 0 and "GNU coreutils" in version.stdout
+        if sys.platform.startswith("linux"):
+            self.assertTrue(gnu, "expected GNU coreutils' sha256sum on Linux")
         img = self.copy_as("x\\y.iso")
         manifest.write_manifest(img, self.extents)
+        with open(manifest.sha256_path(img), encoding="utf-8") as f:
+            ours = f.read()
         made = subprocess.run(["sha256sum", "x\\y.iso"], cwd=self.tmp, capture_output=True,
                               text=True, check=True).stdout
-        with open(manifest.sha256_path(img), encoding="utf-8") as f:
-            self.assertEqual(f.read(), made)
+        digest = manifest.read_sum_record(ours)[0]
+        self.assertEqual(manifest.read_sum_record(made), (digest, "x\\y.iso"))
+        if gnu:
+            self.assertEqual(ours, made)
+        else:
+            self.assertEqual(made, f"{digest}  x\\y.iso\n")   # (unescaped)
+        with open(manifest.sha256_path(img), "w", encoding="utf-8") as f:
+            f.write(made)
+        self.assertEqual(manifest.verify(img)["sha256_file"], True)
 
     def test_sha256_file_not_utf8(self):
         manifest.write_manifest(self.img, self.extents)

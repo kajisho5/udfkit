@@ -418,6 +418,8 @@ mod tests {
             assert_eq!(read_sum_record(&line), (Some(h.clone()), Some(name.to_string())));
         }
         assert_eq!(read_sum_record(""), (None, None));
+        // (BSD sha256sum, as on macOS, writes the name unescaped)
+        assert_eq!(read_sum_record(&format!("{h}  x\\y.iso\n")), (Some(h.clone()), Some("x\\y.iso".into())));
         assert_eq!(read_sum_record(&format!("{h} *b.iso\r\n")), (Some(h.clone()), Some("b.iso".into())));
         assert_eq!(read_sum_record(&format!("\\{h}  a\\q.iso\n")), (Some(h.clone()), Some("a\\q.iso".into())));
     }

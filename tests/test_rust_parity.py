@@ -554,7 +554,8 @@ class TestInfoVerifyParity(ParityCase):
         # udfkit#17: GNU's escaped record (a leading backslash), and a
         # .sha256 file that is not UTF-8
         for text in (f"\\{self.doc['sha256']}  d\\\\.iso\n", f"\\{self.doc['sha256']}  a\\nb\n",
-                     f"\\{'0' * 64}  d.iso\n", "\\\n", "\\"):
+                     f"\\{'0' * 64}  d.iso\n", "\\\n", "\\",
+                     f"{self.doc['sha256']}  x\\y.iso\n"):
             with open(self.img + ".sha256", "w", encoding="utf-8", newline="") as f:
                 f.write(text)
             self.same(["verify", self.img])

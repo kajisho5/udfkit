@@ -38,7 +38,8 @@ CARGO = shutil.which("cargo")
 BINARY = ROOT / "rust" / "target" / "release" / ("udfkit.exe" if os.name == "nt" else "udfkit")
 DATE = "2026-10-10T14:04:59+00:00"
 SECTOR = 2048
-MAX_EXTENT = 0x3FFFF800
+MAX_EXTENT = 0x3FFFF800             # a DVD image's (udfkit.dvd)
+BD_EXTENT = 0x3FFF0000              # a Blu-ray image's (udfkit.bluray)
 
 # The Python command line, its writers given UDFKIT_DATE when it is set.
 WRAPPER = """
@@ -468,7 +469,7 @@ class TestBlurayParity(ParityCase):
 class TestLargestParity(ParityCase):
     def test_largest(self):
         # the largest fixture: a 1 GiB title VOB (two UDF extents), a DVD-ROM
-        # file and a Blu-ray stream just over one extent (MAX_EXTENT)
+        # file and a Blu-ray stream just over one extent (BD_EXTENT)
         src, img = self.path("disc"), self.path("d.iso")
         fake_video_ts(src, {"VIDEO_TS.IFO": 1, "VTS_01_0.IFO": 1, "VTS_01_0.BUP": 1})
         gib = 1 << 30
@@ -478,8 +479,8 @@ class TestLargestParity(ParityCase):
         self.write_both("dvd", src, img, "--label", "LARGEST", "--ecc")
         bd, bimg = self.path("bd"), self.path("bd.iso")
         _write(os.path.join(bd, "BDMV", "index.bdmv"), b"INDX0200" + bytes(100))
-        sparse(os.path.join(bd, "BDMV", "STREAM", "00001.m2ts"), MAX_EXTENT + 5000,
-               (0, MAX_EXTENT - 1000))
+        sparse(os.path.join(bd, "BDMV", "STREAM", "00001.m2ts"), BD_EXTENT + 5000,
+               (0, BD_EXTENT - 1000))
         self.write_both("bluray", bd, bimg, "--label", "LARGEST_BD")
 
 

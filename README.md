@@ -75,6 +75,10 @@ number of ECC blocks, the 16-sector unit a DVD is recorded in: the tail of
 anchors after the data grows by 0 to 15 sectors. Without it the image is as
 large as genisoimage's, which is usually not a multiple of 16 sectors.
 
+A Blu-ray image is always a whole number of 64 KiB clusters (32 sectors), the
+unit a Blu-ray is recorded in, and a clip of over 1 GiB is divided between
+two of its aligned units (6144 bytes), never inside one.
+
 ### A name in Japanese (or any letters)
 
 The label is A-Z, 0-9 and `_` (ISO 9660). `udf_label=` (`--udf-label`) gives
@@ -135,7 +139,7 @@ directories. When these tools are installed, the tests also check:
 
 * **isoinfo** lists and extracts the files of a DVD image;
 * **libudfread** (the reader libbluray uses) reads every file of a Blu-ray
-  image back;
+  image back, and a clip of over 4 GiB at both sides of each of its extents;
 * **ffmpeg + dvdauthor + genisoimage**: a real VIDEO_TS gives the same image
   size and sector map as `genisoimage -dvd-video -udf`.
 

@@ -54,6 +54,8 @@ bluray.write_image("bd", "bd.iso", "MY_BD")
 
 `dvd.write_image(..., ecc=True)`（`udfkit dvd --ecc`）を指定すると、イメージ全体を ECC ブロック（DVD が記録される 16 セクタの単位）の整数倍にします。データの後ろのアンカーが 0〜15 セクタ増えます。指定しなければイメージは genisoimage と同じ大きさで、ふつうは 16 セクタの倍数になりません。
 
+Blu-ray のイメージは、いつも 64 KiB のクラスタ（32 セクタ。Blu-ray が記録される単位）の整数倍です。1 GiB を超えるクリップは、アラインドユニット（6144 バイト）の途中ではなく、ユニットとユニットの間で分けて記録します。
+
 ### 日本語のディスク名
 
 ラベルに使えるのは A-Z、0-9、`_` だけです（ISO 9660）。`udf_label=`（`--udf-label`）を指定すると、パソコンに表示される名前を、日本語を含む 1〜32 文字の表示できる文字で付けられます。この名前は UDF の論理ボリューム名とファイルセット名（16 ビットの OSTA CS0）に書き込まれ、macOS・Windows・Linux はこれを表示します。ISO 9660 の名前と UDF の主ボリューム名はラベルのままです。libdvdread（VLC・mpv）は DVD の題名を主ボリューム名から読み、16 ビットの文字の下位バイトしか読まないためです。
@@ -97,7 +99,7 @@ python -m unittest discover -s tests -t .
 次のツールが入っていれば、それを使った確認も行います。
 
 * **isoinfo**：DVD イメージのファイル一覧と取り出し
-* **libudfread**（libbluray が使う読み取りライブラリ）：Blu-ray イメージの全ファイルの読み戻し
+* **libudfread**（libbluray が使う読み取りライブラリ）：Blu-ray イメージの全ファイルの読み戻しと、4 GiB を超えるクリップの、各エクステントの切れ目の前後の読み戻し
 * **ffmpeg + dvdauthor + genisoimage**：本物の VIDEO_TS から作ったイメージが、`genisoimage -dvd-video -udf` と同じ大きさ・同じセクタ配置になること
 
 udfkit は、DVD・Blu-ray オーサリングアプリ [oncemore](https://github.com/kajisho5/oncemore) の一部として作られました。oncemore では、変更のたびにイメージを libdvdnav と libbluray で再生して確かめています。

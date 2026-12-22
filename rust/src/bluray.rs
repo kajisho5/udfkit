@@ -4,7 +4,8 @@
 //! module documentation describes it): the volume structures, the metadata
 //! file and mirror Extended File Entries at partition blocks 0 and 1, the
 //! metadata file (file set, directories, file entries) from block 32, the
-//! file data, the mirror, and the anchor at N-1.
+//! file data, the mirror, and the anchor at N-1 (N a whole number of 64 KiB
+//! clusters).
 
 use crate::date::Date;
 use crate::dvd::{extents, fid_ident, fid_len, file_entry_with, file_identifier_with, icb_tag, Sink};
@@ -35,6 +36,11 @@ pub const META_UNIT: u64 = 32; // allocation and alignment unit of the metadata 
 pub const META_START: u64 = 32; // partition block where the metadata file begins
 pub const PHYSICAL: u16 = 0;
 pub const METADATA: u16 = 1;
+pub const BLOCK_SECTORS: u64 = 32; // what a drive writes at a time (a 64 KiB cluster)
+/// < 2^30, a whole number of clusters and of a stream file's aligned units
+/// (6144 bytes: 32 source packets of 192), so no unit is cut in two where a
+/// clip of over 1 GiB goes on in its next extent.
+pub const MAX_EXTENT: u64 = 0x3FFF_0000;
 
 fn tag(buf: Vec<u8>, tag_id: u16, location: u32) -> Vec<u8> {
     tagged(buf, tag_id, DESCRIPTOR_VERSION, location)
@@ -204,7 +210,7 @@ pub fn file_identifier(block: u32, name: Option<&PyStr>, characteristics: u8, ic
 pub fn file_entry(block: u32, is_dir: bool, size: u64, data_block: u64, unique_id: u64,
                   link_count: u16, date: &Date) -> Result<Vec<u8>> {
     let mut ads = Vec::new();
-    for (n, b) in extents(size, data_block) {
+    for (n, b) in extents(size, data_block, MAX_EXTENT) {
         ads.extend_from_slice(&n.to_le_bytes());
         ads.extend_from_slice(&b.to_le_bytes());
         if !is_dir {
@@ -437,9 +443,11 @@ fn plan(tree: &mut Tree) -> Result<Plan> {
         pos += sectors(size);
     }
     let mirror = align(pos, META_UNIT);
-    let length = mirror + meta_blocks;
-    Ok(Plan { dirs, files, meta_blocks, mirror, data_end: pos, partition_length: length,
-              total: PARTITION_START + length + 1, next_unique_id: uid })
+    // (whole clusters, so that a drive pads nothing after the last anchor and
+    // it stays the disc's last sector)
+    let total = align(PARTITION_START + mirror + meta_blocks + 1, BLOCK_SECTORS);
+    Ok(Plan { dirs, files, meta_blocks, mirror, data_end: pos,
+              partition_length: total - 1 - PARTITION_START, total, next_unique_id: uid })
 }
 
 /// The metadata file's blocks.
@@ -534,10 +542,12 @@ fn write(tree: &Tree, plan: &Plan, out_path: &[u8], label: &str, date: &Date,
     let gap = (plan.mirror - plan.data_end) * SECTOR;
     sink.zeros(gap)?;
     sink.write(&meta)?;
+    let room = plan.partition_length - plan.mirror - plan.meta_blocks;
+    sink.zeros(room * SECTOR)?;
     let mut anchor = anchor_pointer((plan.total - 1) as u32);
     anchor.resize(SECTOR as usize, 0);
     sink.write(&anchor)?;
-    sink.progress(gap + meta.len() as u64 + SECTOR);
+    sink.progress(gap + meta.len() as u64 + (room + 1) * SECTOR);
     sink.check(total_bytes)
 }
 

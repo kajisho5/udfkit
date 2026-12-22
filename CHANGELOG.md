@@ -2,6 +2,21 @@
 
 Releases before 0.3.1 are described in their GitHub releases.
 
+## 0.3.4
+
+* Blu-ray (UDF 2.50): a file of over 1 GiB is recorded in extents of
+  0x3FFF0000 bytes (2^30 - 65536), where they were 2^30 - 2048. A clip on a
+  Blu-ray is made of aligned units of 6144 bytes (32 source packets), and
+  2^30 - 2048 is not a multiple of that: the unit at the end of each extent
+  was cut in two. The file's data lies where it did, without a gap; only the
+  allocation descriptors differ. A DVD image keeps its extents (a title VOB
+  is at most one of them long).
+* Blu-ray: the image is a whole number of 64 KiB clusters, what a drive
+  writes at a time. The last anchor was at the image's last sector and the
+  drive filled the cluster after it, so it was not at the disc's last sector.
+* Tested: a clip of 4.12 GiB in an image, read back with libudfread at both
+  sides of each extent and of 4 GiB.
+
 ## 0.3.3
 
 * Checksum sidecars (udfkit#17). `write_manifest` reports an OSError while

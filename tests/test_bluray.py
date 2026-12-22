@@ -2,13 +2,15 @@
 files read back with libudfread, the reader libbluray opens images with."""
 
 import datetime
+import hashlib
 import os
 import shutil
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
-from udfkit import bluray as udf250
+from udfkit import bluray as udf250, dvd as udf102
 from udfkit.errors import UdfError
 from udfkit.dvd import SECTOR, crc_itu_t, tag_checksum
 
@@ -165,6 +167,66 @@ class TestUdf250(unittest.TestCase):
         os.makedirs(empty)
         with self.assertRaises(UdfError):
             udf250.write_image(empty, os.path.join(self.tmp, "x.iso"), "X")
+
+    def test_ends_on_a_whole_cluster(self):
+        # a drive writes 64 KiB at a time: with any other length it would pad
+        # after the last anchor, which then is not the disc's last sector
+        self.assertEqual(len(self.data) % 65536, 0)
+        self.assertEqual(self.info["sectors"] * SECTOR, len(self.data))
+        for at in (256, self.info["sectors"] - 1):
+            self.assertEqual(tag(self.sector(at)), (2, 3, at))
+
+    def test_extents_keep_aligned_units_whole(self):
+        self.assertLess(udf250.MAX_EXTENT, 1 << 30)
+        self.assertEqual(udf250.MAX_EXTENT % 6144, 0)              # a stream's aligned unit
+        self.assertEqual(udf250.MAX_EXTENT % 65536, 0)             # a cluster
+        # (a DVD's title VOB, up to 1 GiB less 32 KiB, stays in one extent)
+        self.assertGreater(udf102.MAX_EXTENT, (1 << 30) - 32768)
+
+    def test_a_clip_of_over_four_gib(self):
+        # (the image has holes where the clip does: a few MB on the disk)
+        size = 6144 * 720_000                                      # 4.12 GiB
+        self.assertGreater(size, 1 << 32)
+        first = udf250.MAX_EXTENT
+        at = [0, first - 6144, first, 2 * first - 3072, (1 << 32) - 3072, 4 * first - 3072, size - 6144]
+        mark = {o: hashlib.sha256(str(o).encode()).digest() * 192 for o in at}
+        src = os.path.join(self.tmp, "long")
+        os.makedirs(os.path.join(src, "BDMV", "STREAM"))
+        clip = os.path.join(src, "BDMV", "STREAM", "00001.m2ts")
+        with open(clip, "wb") as f:
+            for o, data in mark.items():
+                f.seek(o)
+                f.write(data)
+            f.truncate(size)
+        with open(os.path.join(src, "BDMV", "index.bdmv"), "wb") as f:
+            f.write(b"INDX0200" + bytes(5000))
+
+        def copy_with_holes(node, out, progress):
+            with open(node.src, "rb") as f:
+                start = out.tell()
+                for o in at if node.size == size else [0]:
+                    f.seek(o)
+                    out.seek(start + o)
+                    out.write(f.read(6144))
+                out.seek(start + node.size)
+            progress(node.size)
+
+        iso = os.path.join(self.tmp, "long.iso")
+        with mock.patch.object(udf250, "_copy_file", copy_with_holes):
+            info = udf250.write_image(src, iso, "LONG", date=DATE)
+        self.assertGreater(os.path.getsize(iso), size)
+        start, got = info["extents"]["/BDMV/STREAM/00001.m2ts"]
+        self.assertEqual(got, size)
+        with open(iso, "rb") as f:
+            for o, data in mark.items():
+                f.seek(start * SECTOR + o)
+                self.assertEqual(f.read(6144), data, o)
+        if LIBUDFREAD:
+            with udfread_sim.Image(LIBUDFREAD, iso) as image:
+                length, pieces = image.pieces("/BDMV/STREAM/00001.m2ts", at, 6144)
+                self.assertEqual(length, size)
+                self.assertEqual(pieces, [mark[o] for o in at])
+                self.assertEqual(image.read("/BDMV/index.bdmv"), b"INDX0200" + bytes(5000))
 
     def test_long_files_use_several_extents(self):
         size = udf250.MAX_EXTENT * 2 + 5000

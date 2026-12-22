@@ -26,6 +26,7 @@ Readers find it through a second (type 2) partition map.
               then            one File Entry per file
             then the file data, each file contiguous, in tree order
             then the metadata mirror (the same M blocks, 32-block aligned)
+            zeros, up to a whole number of 64 KiB clusters
   N-1       Anchor Volume Descriptor Pointer again
 
 Locations inside the metadata file are metadata-partition blocks (block 0
@@ -41,7 +42,7 @@ import zlib
 from .errors import UdfError
 from .dvd import (ACCESS_READ_ONLY, DOMAIN_FLAGS, DOMAIN_ID, FID_DIRECTORY,
                         FID_PARENT, FIRST_UNIQUE_ID, ICB_FLAGS, ICB_STRATEGY,
-                        IMPLEMENTATION_ID, INTEGRITY_CLOSE, LV_INFO_ID, MAX_EXTENT,
+                        IMPLEMENTATION_ID, INTEGRITY_CLOSE, LV_INFO_ID,
                         PARTITION_FLAG_ALLOCATED, PERM_DIRECTORY, PERM_FILE, SECTOR,
                         TAG_ANCHOR_POINTER, TAG_FILE_ENTRY, TAG_FILE_IDENTIFIER,
                         TAG_FILE_SET, TAG_IMPLEMENTATION_USE, TAG_LOGICAL_VOLUME,
@@ -72,6 +73,11 @@ PARTITION_START = 257
 META_UNIT = 32                      # allocation and alignment unit of the metadata file
 META_START = 32                     # partition block where the metadata file begins
 PHYSICAL, METADATA = 0, 1           # partition reference numbers (map order)
+BLOCK_SECTORS = 32                  # what a drive writes at a time (a 64 KiB cluster)
+# < 2^30, a whole number of clusters and of a stream file's aligned units
+# (6144 bytes: 32 source packets of 192), so no unit is cut in two where a
+# clip of over 1 GiB goes on in its next extent
+MAX_EXTENT = 0x3FFF0000
 
 
 def _tagged(buf, tag_id, location):
@@ -383,10 +389,12 @@ def _plan(root):
         f.block = pos if f.size else 0
         pos += _sectors(f.size)
     mirror = _align(pos, META_UNIT)
-    length = mirror + meta_blocks
+    # (whole clusters, so that a drive pads nothing after the last anchor and
+    # it stays the disc's last sector)
+    total = _align(PARTITION_START + mirror + meta_blocks + 1, BLOCK_SECTORS)
     return {"dirs": dirs, "files": files, "meta_blocks": meta_blocks, "mirror": mirror,
             "data_start": META_START + meta_blocks, "data_end": pos,
-            "partition_length": length, "total": PARTITION_START + length + 1,
+            "partition_length": total - 1 - PARTITION_START, "total": total,
             "next_unique_id": uid}
 
 
@@ -471,8 +479,10 @@ def _write(root, layout, out_path, label, date, on_progress, udf=None):
         gap = (layout["mirror"] - layout["data_end"]) * SECTOR
         out.write(zeros[:gap] if gap <= len(zeros) else bytes(gap))
         out.write(meta)
+        room = p_len - layout["mirror"] - layout["meta_blocks"]
+        out.write(bytes(room * SECTOR))
         out.write(anchor_pointer(layout["total"] - 1).ljust(SECTOR, b"\0"))
-        progress(gap + len(meta) + SECTOR)
+        progress(gap + len(meta) + (room + 1) * SECTOR)
         if out.tell() != total_bytes:
             raise UdfError(f"internal error: wrote {out.tell()} bytes, "
                                 f"expected {total_bytes}")

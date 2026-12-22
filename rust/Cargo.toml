@@ -1,6 +1,6 @@
 [package]
 name = "udfkit"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 description = "Write DVD-Video (UDF 1.02 + ISO 9660) and Blu-ray (UDF 2.50) disc images; a port of the Python udfkit that writes the same bytes"
 license = "Apache-2.0"

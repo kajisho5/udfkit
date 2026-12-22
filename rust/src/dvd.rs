@@ -220,12 +220,12 @@ pub fn file_identifier(block: u32, name: Option<&PyStr>, characteristics: u8, ic
 }
 
 /// The extents (bytes, first block) of `size` bytes from `block`, at most
-/// MAX_EXTENT bytes each.
-pub(crate) fn extents(size: u64, mut block: u64) -> Vec<(u32, u32)> {
+/// `most` bytes each.
+pub(crate) fn extents(size: u64, mut block: u64, most: u64) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     let mut remaining = size;
     while remaining > 0 {
-        let chunk = remaining.min(MAX_EXTENT);
+        let chunk = remaining.min(most);
         out.push((chunk as u32, block as u32));
         block += chunk / SECTOR;
         remaining -= chunk;
@@ -279,7 +279,7 @@ pub(crate) fn icb_tag(buf: &mut [u8], file_type: u8, ad_type: u16) {
 pub fn file_entry(block: u32, is_dir: bool, size: u64, data_block: u64, unique_id: u64,
                   link_count: u16, date: &Date) -> Result<Vec<u8>> {
     let mut ads = Vec::new();
-    for (n, b) in extents(size, data_block) {
+    for (n, b) in extents(size, data_block, MAX_EXTENT) {
         ads.extend_from_slice(&n.to_le_bytes());
         ads.extend_from_slice(&b.to_le_bytes());
     }
@@ -1392,11 +1392,11 @@ mod tests {
 
     #[test]
     fn extents_split_at_max_extent() {
-        let ext = extents(MAX_EXTENT * 2 + 5000, 1000);
+        let ext = extents(MAX_EXTENT * 2 + 5000, 1000, MAX_EXTENT);
         assert_eq!(ext, vec![(MAX_EXTENT as u32, 1000),
                              (MAX_EXTENT as u32, 1000 + (MAX_EXTENT / SECTOR) as u32),
                              (5000, 1000 + 2 * (MAX_EXTENT / SECTOR) as u32)]);
-        assert!(extents(0, 7).is_empty());
+        assert!(extents(0, 7, MAX_EXTENT).is_empty());
     }
 
     #[test]

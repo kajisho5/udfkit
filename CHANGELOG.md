@@ -2,6 +2,11 @@
 
 Releases before 0.3.1 are described in their GitHub releases.
 
+## 1.0.0
+
+* 0.3.4 with another number. What 1.x keeps is in the README, "Versions".
+* `contract/contract.json` calls what udfkit provides `STABLE`.
+
 ## 0.3.4
 
 * Blu-ray (UDF 2.50): a file of over 1 GiB is recorded in extents of

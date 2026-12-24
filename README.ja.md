@@ -33,6 +33,10 @@ pip install udfkit
 
 リリースはバージョン番号で決まります。`pyproject.toml`（と `udfkit/__init__.py`）のバージョンがまだタグの無い番号で `main` に入ると、`.github/workflows/release.yml` がテスト・ビルド・タグ付きの GitHub リリース・PyPI 公開（trusted publishing、環境 `pypi`）まで行います。バージョンを上げた PR をマージするだけで済みます。
 
+## 版の番号
+
+1.0.0 の中身は 0.3.4 と同じで、変わったのは番号だけです。[oncemore](https://github.com/kajisho5/oncemore) はこれでディスクイメージを作っています。Python のパッケージと Rust のクレートが書くバイト列は同じです。対象は、この README に書いてある関数、コマンド、`contract/contract.json` です。これからは、それらを使う側が動かなくなる変更と、不具合の修正ではないのに同じ入力から違うバイト列ができる変更のときに、最初の数字を上げます。
+
 ## 使い方
 
 ```sh

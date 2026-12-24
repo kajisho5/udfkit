@@ -1,27 +1,27 @@
 {
   "skill_id": "udfkit",
   "id": "udfkit",
-  "version": "0.3.4",
+  "version": "1.0.0",
   "contract_version": "1.0",
   "provides": [
     {
       "id": "disc_image.dvd",
-      "lifecycle": "EXPERIMENTAL",
+      "lifecycle": "STABLE",
       "tool_id": "udfkit/dvd"
     },
     {
       "id": "disc_image.bluray",
-      "lifecycle": "EXPERIMENTAL",
+      "lifecycle": "STABLE",
       "tool_id": "udfkit/bluray"
     },
     {
       "id": "disc_image.info",
-      "lifecycle": "EXPERIMENTAL",
+      "lifecycle": "STABLE",
       "tool_id": "udfkit/info"
     },
     {
       "id": "disc_image.verify",
-      "lifecycle": "EXPERIMENTAL",
+      "lifecycle": "STABLE",
       "tool_id": "udfkit/verify"
     }
   ],

@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "udfkit"
-version = "0.3.4"
+version = "1.0.0"

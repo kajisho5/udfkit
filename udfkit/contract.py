@@ -31,10 +31,10 @@ def contract():
         "version": __version__,
         "contract_version": CONTRACT_VERSION,
         "provides": [
-            {"id": "disc_image.dvd", "lifecycle": "EXPERIMENTAL", "tool_id": "udfkit/dvd"},
-            {"id": "disc_image.bluray", "lifecycle": "EXPERIMENTAL", "tool_id": "udfkit/bluray"},
-            {"id": "disc_image.info", "lifecycle": "EXPERIMENTAL", "tool_id": "udfkit/info"},
-            {"id": "disc_image.verify", "lifecycle": "EXPERIMENTAL", "tool_id": "udfkit/verify"},
+            {"id": "disc_image.dvd", "lifecycle": "STABLE", "tool_id": "udfkit/dvd"},
+            {"id": "disc_image.bluray", "lifecycle": "STABLE", "tool_id": "udfkit/bluray"},
+            {"id": "disc_image.info", "lifecycle": "STABLE", "tool_id": "udfkit/info"},
+            {"id": "disc_image.verify", "lifecycle": "STABLE", "tool_id": "udfkit/verify"},
         ],
         # No Skill dependencies (ffmpeg-skill is not used).
         "dependencies": [],

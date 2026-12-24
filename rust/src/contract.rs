@@ -27,7 +27,7 @@ fn tool(id: &str, writes: bool, description: &str, argv: &[&str]) -> Value {
 }
 
 fn provides(id: &str, tool_id: &str) -> Value {
-    obj(vec![("id", s(id)), ("lifecycle", s("EXPERIMENTAL")), ("tool_id", s(tool_id))])
+    obj(vec![("id", s(id)), ("lifecycle", s("STABLE")), ("tool_id", s(tool_id))])
 }
 
 pub fn contract() -> Value {
